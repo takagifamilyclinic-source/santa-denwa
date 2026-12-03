@@ -379,3 +379,12 @@ button {
 .passrow { display: flex; gap: 8px; align-items: stretch; }
 .passrow input { flex: 1; min-width: 0; font: inherit; font-size: 17px; padding: 12px; border-radius: 12px; border: 2px solid #5b6675; background: #0e1014; color: #fff; -webkit-user-select: text; user-select: text; }
 .passrow .sub { width: auto; margin-top: 0; white-space: nowrap; }
+
+/* 電話のあとに出す画面 */
+#home { background: #000; }
+#homeImg { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; object-position: top center; -webkit-user-drag: none; pointer-events: none; }
+.lead.small { font-size: 15px; }
+.filebtn { display: grid; place-items: center; text-align: center; cursor: pointer; }
+.homerow { display: flex; gap: 12px; align-items: center; margin-top: 10px; }
+.homerow img { width: 54px; border-radius: 8px; border: 1px solid #5b6675; flex: none; }
+.homerow p { margin: 0; }

@@ -19,7 +19,7 @@
     <link rel="apple-touch-icon" href="./icon-180.png" />
     <link rel="icon" href="./icon-180.png" />
     <title>電話</title>
-    <link rel="stylesheet" href="./style.css?v=1.1" />
+    <link rel="stylesheet" href="./style.css?v=1.2" />
   </head>
   <body>
     <!-- おとな用の設定画面 -->
@@ -59,6 +59,21 @@
         <h2>いつ鳴らしますか</h2>
         <div id="optDelay" class="opts row"></div>
 
+        <h2>電話が切れたあとに出す画面</h2>
+
+
+        <p class="lead small">このiPhoneのホーム画面をスクリーンショットしてえらぶと、電話が切れたあと、ホーム画面にもどったように見えます。画像はこの端末の中だけに残ります。</p>
+
+
+        <label class="sub filebtn">ホーム画面のスクリーンショットをえらぶ<input id="homeFile" type="file" accept="image/*" hidden /></label>
+
+
+        <div class="homerow"><img id="homeThumb" alt="" hidden /><p id="homeState" class="lead small"></p></div>
+
+
+        <button id="btnHomeClear" class="sub" type="button" hidden>画像を消す</button>
+
+
         <button id="btnArm" class="main" type="button">
           セットして画面を暗くする
         </button>
@@ -77,7 +92,7 @@
             <li>セットしたら、画面を上にして机に置いておく。</li>
             <li>出そこねても、少しするとサンタさんがかけ直してきます。</li>
             <li>
-              やめるとき：暗い画面を2秒ながおしすると、この画面にもどります。
+              やめるとき：暗い画面（またはホーム画面の画像）を2秒ながおしすると、この画面にもどります。
             </li>
           </ul>
         </div>
@@ -86,6 +101,12 @@
         </p>
       </div>
     </section>
+
+    <!-- 電話のあとに出すホーム画面（スクリーンショット） -->
+
+
+    <section id="home" class="screen" hidden><img id="homeImg" alt="" /></section>
+
 
     <!-- まっ暗な待ち画面 -->
     <section id="black" class="screen" hidden>
@@ -260,6 +281,6 @@
       </defs>
     </svg>
 
-    <script src="./app.js?v=1.1"></script>
+    <script src="./app.js?v=1.2"></script>
   </body>
 </html>

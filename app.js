@@ -1,5 +1,5 @@
 "use strict";
-const VERSION = "1.1";
+const VERSION = "1.2";
 const $ = (id) => document.getElementById(id);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -551,20 +551,117 @@ async function accept() {
   }
   if (my !== token) return;
   await sleep(600);
-  if (my === token) hangup();
+  if (my === token) hangup(true);
 }
 
-async function hangup() {
+// 相手が切ったときの「ツー、ツー、ツー」
+function endTone() {
+  const g = ctx.createGain();
+  g.gain.value = 0;
+  g.connect(phoneIn);
+  const o = ctx.createOscillator();
+  o.type = "sine";
+  o.frequency.value = 400;
+  o.connect(g);
+  const t0 = ctx.currentTime + 0.25;
+  for (let i = 0; i < 3; i++) {
+    const a = t0 + i * 1.0;
+    g.gain.setValueAtTime(0, a);
+    g.gain.linearRampToValueAtTime(0.5, a + 0.01);
+    g.gain.setValueAtTime(0.5, a + 0.49);
+    g.gain.linearRampToValueAtTime(0, a + 0.5);
+  }
+  o.start(t0);
+  o.stop(t0 + 3);
+  setTimeout(() => g.disconnect(), 3600);
+}
+
+// 電話のあとに出す画面（ホーム画面のスクリーンショットがあればそれ、なければまっ暗）
+function showAfter() {
+  $("missed").hidden = true;
+  if (homeShot) {
+    $("homeImg").src = homeShot;
+    show("home");
+  } else show("black");
+}
+
+async function hangup(remote) {
   const my = ++token;
   state = "idle";
   stopVoice();
-  stopHiss();
   $("callTime").textContent = "通話終了";
-  await sleep(1600);
+  if (remote) {
+    endTone();
+    await sleep(3300);
+  } else {
+    await sleep(1200);
+  }
+  stopHiss();
   if (my !== token) return;
-  $("missed").hidden = true;
-  show("black");
+  showAfter();
 }
+
+/* ホーム画面のスクリーンショット（この端末の中だけに保存。どこにも送らない） */
+let homeShot = null;
+try {
+  homeShot = localStorage.getItem("santa.home");
+} catch (e) {
+  /* 無視 */
+}
+function homeUi() {
+  $("homeState").textContent = homeShot
+    ? "設定ずみ：電話が切れたら、この画像を出します。"
+    : "まだ設定していません（電話が切れたら、まっ暗な画面になります）。";
+  $("btnHomeClear").hidden = !homeShot;
+  $("homeThumb").hidden = !homeShot;
+  if (homeShot) $("homeThumb").src = homeShot;
+}
+$("homeFile").addEventListener("change", (ev) => {
+  const f = ev.target.files && ev.target.files[0];
+  if (!f) return;
+  const url = URL.createObjectURL(f);
+  const img = new Image();
+  img.onload = () => {
+    // 画面の大きさに合わせて小さくし、上の時計の帯はすぐ下の色でぬりつぶす（本物の時計と重ならないように）
+    const scale = Math.min(1, 1400 / img.naturalHeight);
+    const w = Math.round(img.naturalWidth * scale);
+    const h = Math.round(img.naturalHeight * scale);
+    const c = document.createElement("canvas");
+    c.width = w;
+    c.height = h;
+    const g = c.getContext("2d");
+    g.drawImage(img, 0, 0, w, h);
+    const probe = document.createElement("div");
+    probe.style.cssText = "position:fixed;top:0;height:env(safe-area-inset-top);width:1px;visibility:hidden";
+    document.body.appendChild(probe);
+    const inset = probe.getBoundingClientRect().height;
+    probe.remove();
+    const bar = Math.round((inset / window.innerHeight) * h);
+    if (bar > 0) g.drawImage(c, 0, bar, w, 2, 0, 0, w, bar);
+    URL.revokeObjectURL(url);
+    try {
+      homeShot = c.toDataURL("image/jpeg", 0.85);
+      localStorage.setItem("santa.home", homeShot);
+    } catch (e) {
+      homeShot = null;
+      $("homeState").textContent = "保存できませんでした。";
+      return;
+    }
+    homeUi();
+  };
+  img.src = url;
+  ev.target.value = "";
+});
+$("btnHomeClear").addEventListener("click", () => {
+  homeShot = null;
+  try {
+    localStorage.removeItem("santa.home");
+  } catch (e) {
+    /* 無視 */
+  }
+  homeUi();
+});
+homeUi();
 
 function toSetup() {
   ++token;
@@ -590,11 +687,13 @@ for (const b of document.querySelectorAll(".tog"))
 // 暗い画面を2秒ながおし → 設定にもどる
 let holdTimer = null;
 const black = $("black");
-black.addEventListener("pointerdown", () => {
-  holdTimer = setTimeout(toSetup, 2000);
-});
-for (const ev of ["pointerup", "pointercancel", "pointerleave"])
-  black.addEventListener(ev, () => clearTimeout(holdTimer));
+for (const el of [black, $("home")]) {
+  el.addEventListener("pointerdown", () => {
+    holdTimer = setTimeout(toSetup, 2000);
+  });
+  for (const ev of ["pointerup", "pointercancel", "pointerleave"])
+    el.addEventListener(ev, () => clearTimeout(holdTimer));
+}
 document.addEventListener("contextmenu", (e) => e.preventDefault());
 
 // 見た目の確認用（?demo=ring / ?demo=call / ?demo=missed）
