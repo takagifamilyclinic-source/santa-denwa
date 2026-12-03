@@ -19,7 +19,7 @@
     <link rel="apple-touch-icon" href="./icon-180.png" />
     <link rel="icon" href="./icon-180.png" />
     <title>電話</title>
-    <link rel="stylesheet" href="./style.css?v=1.0" />
+    <link rel="stylesheet" href="./style.css?v=1.1" />
   </head>
   <body>
     <!-- おとな用の設定画面 -->
@@ -33,7 +33,16 @@
         <h2>どんな電話にしますか</h2>
         <div id="optScenario" class="opts"></div>
 
-        <div id="childBlock" hidden>
+        <div id="passBlock" hidden>
+        <h2>名前を呼んでもらう（合言葉）</h2>
+        <div class="passrow">
+          <input id="passInput" type="text" inputmode="latin" autocapitalize="none" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="合言葉を入れる" />
+          <button id="btnPass" class="sub" type="button">つかう</button>
+        </div>
+        <p id="passMsg" class="note"></p>
+      </div>
+
+      <div id="childBlock" hidden>
           <h2>だれにかけますか</h2>
           <div id="optChild" class="opts"></div>
         </div>
@@ -251,6 +260,6 @@
       </defs>
     </svg>
 
-    <script src="./app.js?v=1.0"></script>
+    <script src="./app.js?v=1.1"></script>
   </body>
 </html>

@@ -374,3 +374,8 @@ button {
     animation: none;
   }
 }
+
+/* 合言葉 */
+.passrow { display: flex; gap: 8px; align-items: stretch; }
+.passrow input { flex: 1; min-width: 0; font: inherit; font-size: 17px; padding: 12px; border-radius: 12px; border: 2px solid #5b6675; background: #0e1014; color: #fff; -webkit-user-select: text; user-select: text; }
+.passrow .sub { width: auto; margin-top: 0; white-space: nowrap; }

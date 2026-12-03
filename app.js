@@ -1,5 +1,5 @@
 "use strict";
-const VERSION = "1.0";
+const VERSION = "1.1";
 const $ = (id) => document.getElementById(id);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -105,7 +105,59 @@ function decode(ab) {
 async function fetchBuffer(file) {
   const r = await fetch("./audio/" + file);
   if (!r.ok) throw new Error(file + " " + r.status);
-  return decode(await r.arrayBuffer());
+  let ab = await r.arrayBuffer();
+  if (file.endsWith(".bin")) ab = await unseal(ab);
+  return decode(ab);
+}
+
+/* 名前入りの声は合言葉で暗号化してある */
+let cryptoKey = null;
+let kidFiles = null;
+async function makeKey(pass) {
+  const enc = new TextEncoder();
+  const base = await crypto.subtle.importKey(
+    "raw",
+    enc.encode(pass),
+    "PBKDF2",
+    false,
+    ["deriveKey"],
+  );
+  return crypto.subtle.deriveKey(
+    {
+      name: "PBKDF2",
+      salt: enc.encode("santa-denwa-v1"),
+      iterations: 100000,
+      hash: "SHA-256",
+    },
+    base,
+    { name: "AES-GCM", length: 256 },
+    false,
+    ["decrypt"],
+  );
+}
+function unseal(ab, key) {
+  const u = new Uint8Array(ab);
+  return crypto.subtle.decrypt(
+    { name: "AES-GCM", iv: u.slice(0, 12) },
+    key || cryptoKey,
+    u.slice(12),
+  );
+}
+async function unlock(pass) {
+  try {
+    const key = await makeKey(pass.trim());
+    const r = await fetch("./audio/kids.bin?v=" + Date.now());
+    if (!r.ok) return false;
+    const data = JSON.parse(
+      new TextDecoder().decode(await unseal(await r.arrayBuffer(), key)),
+    );
+    cryptoKey = key;
+    kidFiles = data.files;
+    manifest.children = manifest.children.slice(0, 1).concat(data.children);
+    return true;
+  } catch (e) {
+    return false;
+  }
 }
 
 function playBuffer(buf, dest) {
@@ -312,6 +364,29 @@ async function boot() {
     $("btnArm").disabled = true;
     return;
   }
+  let pass = null;
+  const m = location.hash.match(/k=([^&]+)/);
+  if (m) {
+    pass = decodeURIComponent(m[1]);
+    history.replaceState(null, "", location.pathname + location.search);
+  }
+  try {
+    pass = pass || localStorage.getItem("santa.pass");
+  } catch (e) {
+    /* 無視 */
+  }
+  if (manifest.hasKids && pass && (await unlock(pass))) {
+    try {
+      localStorage.setItem("santa.pass", pass.trim());
+    } catch (e) {
+      /* 無視 */
+    }
+  }
+  buildAll();
+}
+
+function buildAll() {
+  $("passBlock").hidden = !manifest.hasKids || !!kidFiles;
   fix("scenario", manifest.scenarios);
   fix("voice", manifest.voices);
   fix("child", manifest.children);
@@ -338,12 +413,34 @@ async function boot() {
 
 function lineFiles() {
   const sc = manifest.scenarios.find((s) => s.id === sel.scenario);
-  return sc.lines.map((l) => ({
-    file: l.f[sel.voice][sel.child] || l.f[sel.voice]._,
+  const kf = kidFiles && kidFiles[sc.id];
+  return sc.lines.map((l, i) => ({
+    file: (kf && kf[i][sel.voice][sel.child]) || l.f[sel.voice],
     reply: l.reply,
     bells: l.bells,
   }));
 }
+
+$("btnPass").addEventListener("click", async () => {
+  const v = $("passInput").value;
+  if (!v.trim()) return;
+  $("passMsg").textContent = "たしかめています…";
+  if (await unlock(v)) {
+    try {
+      localStorage.setItem("santa.pass", v.trim());
+    } catch (e) {
+      /* 無視 */
+    }
+    if (manifest.children[1]) {
+      sel.child = manifest.children[1].id;
+      save();
+    }
+    $("passMsg").textContent = "";
+    buildAll();
+  } else {
+    $("passMsg").textContent = "合言葉がちがうようです。";
+  }
+});
 
 $("btnPreview").addEventListener("click", async () => {
   initAudio();
