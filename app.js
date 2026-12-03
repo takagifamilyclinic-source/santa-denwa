@@ -1,0 +1,513 @@
+"use strict";
+const VERSION = "1.0";
+const $ = (id) => document.getElementById(id);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const DELAYS = [
+  { v: 10, label: "10秒" },
+  { v: 30, label: "30秒" },
+  { v: 60, label: "1分" },
+  { v: 180, label: "3分" },
+  { v: 300, label: "5分" },
+  { v: 600, label: "10分" },
+];
+const PAUSES = [
+  { v: 0.7, label: "みじかい" },
+  { v: 1, label: "ふつう" },
+  { v: 1.5, label: "ながい" },
+];
+const RING_TIMEOUT = 40000; // 出ないまま鳴りつづける長さ
+const RECALL_AFTER = 15000; // かけ直すまでの時間
+const MAX_RECALL = 2;
+
+let manifest = null;
+let state = "setup"; // setup | armed | ringing | incall | idle
+let token = 0; // 画面が切りかわるたびに増やし、古い処理を止める
+let recallLeft = 0;
+let buffers = [];
+let wakeLock = null;
+const sel = load();
+
+function load() {
+  const d = {
+    scenario: "iiko",
+    child: "_",
+    voice: "sourin",
+    pause: 1,
+    delay: 30,
+  };
+  try {
+    return Object.assign(
+      d,
+      JSON.parse(localStorage.getItem("santa.v1") || "{}"),
+    );
+  } catch (e) {
+    return d;
+  }
+}
+function save() {
+  try {
+    localStorage.setItem("santa.v1", JSON.stringify(sel));
+  } catch (e) {
+    /* 保存できなくても動く */
+  }
+}
+
+function show(id) {
+  for (const s of document.querySelectorAll(".screen")) s.hidden = s.id !== id;
+}
+
+/* ---------------- 音 ---------------- */
+let ctx = null,
+  phoneIn = null,
+  ringGain = null,
+  hissSrc = null,
+  curSrc = null;
+
+function initAudio() {
+  if (!ctx) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    ctx = new AC();
+    // 電話ごしの声にする（低い音と高い音をけずる）
+    const hp = ctx.createBiquadFilter();
+    hp.type = "highpass";
+    hp.frequency.value = 320;
+    hp.Q.value = 0.7;
+    const lp = ctx.createBiquadFilter();
+    lp.type = "lowpass";
+    lp.frequency.value = 3300;
+    lp.Q.value = 0.7;
+    const mid = ctx.createBiquadFilter();
+    mid.type = "peaking";
+    mid.frequency.value = 1800;
+    mid.gain.value = 4;
+    mid.Q.value = 1;
+    const comp = ctx.createDynamicsCompressor();
+    const out = ctx.createGain();
+    out.gain.value = 1.5;
+    hp.connect(lp);
+    lp.connect(mid);
+    mid.connect(comp);
+    comp.connect(out);
+    out.connect(ctx.destination);
+    phoneIn = hp;
+  }
+  if (ctx.state !== "running") ctx.resume();
+  const keep = $("keep");
+  keep.volume = 0.01;
+  const p = keep.play();
+  if (p && p.catch) p.catch(() => {});
+}
+
+function decode(ab) {
+  return new Promise((res, rej) => ctx.decodeAudioData(ab, res, rej));
+}
+async function fetchBuffer(file) {
+  const r = await fetch("./audio/" + file);
+  if (!r.ok) throw new Error(file + " " + r.status);
+  return decode(await r.arrayBuffer());
+}
+
+function playBuffer(buf, dest) {
+  return new Promise((res) => {
+    const s = ctx.createBufferSource();
+    s.buffer = buf;
+    s.connect(dest || phoneIn);
+    s.onended = () => {
+      if (curSrc === s) curSrc = null;
+      res();
+    };
+    curSrc = s;
+    s.start();
+  });
+}
+function stopVoice() {
+  if (curSrc) {
+    try {
+      curSrc.onended = null;
+      curSrc.stop();
+    } catch (e) {
+      /* もう止まっている */
+    }
+    curSrc = null;
+  }
+}
+
+// 着信音（自作のメロディ）
+const RING_NOTES = [
+  [0.0, 1318.5],
+  [0.14, 1568.0],
+  [0.28, 1975.5],
+  [0.42, 1568.0],
+  [0.56, 2637.0],
+  [0.84, 1975.5],
+  [1.12, 1174.7],
+  [1.26, 1568.0],
+  [1.4, 1975.5],
+  [1.54, 1568.0],
+  [1.68, 2349.3],
+  [1.96, 1975.5],
+];
+function note(t, f, g) {
+  const o = ctx.createOscillator();
+  o.type = "sine";
+  o.frequency.value = f;
+  const o2 = ctx.createOscillator();
+  o2.type = "sine";
+  o2.frequency.value = f * 4;
+  const a = ctx.createGain();
+  const a2 = ctx.createGain();
+  a.gain.setValueAtTime(0.0001, t);
+  a.gain.exponentialRampToValueAtTime(0.5, t + 0.006);
+  a.gain.exponentialRampToValueAtTime(0.0001, t + 0.5);
+  a2.gain.setValueAtTime(0.0001, t);
+  a2.gain.exponentialRampToValueAtTime(0.12, t + 0.004);
+  a2.gain.exponentialRampToValueAtTime(0.0001, t + 0.09);
+  o.connect(a);
+  o2.connect(a2);
+  a.connect(g);
+  a2.connect(g);
+  o.start(t);
+  o2.start(t);
+  o.stop(t + 0.55);
+  o2.stop(t + 0.12);
+}
+function startRing(my) {
+  ringGain = ctx.createGain();
+  ringGain.gain.value = 0.9;
+  ringGain.connect(ctx.destination);
+  const g = ringGain;
+  const cycle = () => {
+    if (my !== token || state !== "ringing") return;
+    const t0 = ctx.currentTime + 0.05;
+    for (const [dt, f] of RING_NOTES) note(t0 + dt, f, g);
+    if (navigator.vibrate) navigator.vibrate([500, 200, 500, 200, 500]);
+    setTimeout(cycle, 3000);
+  };
+  cycle();
+}
+function stopRing() {
+  if (ringGain) {
+    const g = ringGain;
+    ringGain = null;
+    try {
+      g.gain.setTargetAtTime(0, ctx.currentTime, 0.02);
+    } catch (e) {
+      /* 無視 */
+    }
+    setTimeout(() => g.disconnect(), 300);
+  }
+  if (navigator.vibrate) navigator.vibrate(0);
+}
+
+// 通話中のかすかな「サー」という音
+function startHiss() {
+  const len = ctx.sampleRate * 2;
+  const b = ctx.createBuffer(1, len, ctx.sampleRate);
+  const d = b.getChannelData(0);
+  for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+  const s = ctx.createBufferSource();
+  s.buffer = b;
+  s.loop = true;
+  const g = ctx.createGain();
+  g.gain.value = 0.012;
+  s.connect(g);
+  g.connect(phoneIn);
+  s.start();
+  hissSrc = s;
+}
+function stopHiss() {
+  if (hissSrc) {
+    try {
+      hissSrc.stop();
+    } catch (e) {
+      /* 無視 */
+    }
+    hissSrc = null;
+  }
+}
+
+// 電話の向こうで鳴るソリのすず
+function bells(seconds) {
+  const g = ctx.createGain();
+  g.gain.value = 0.16;
+  g.connect(phoneIn);
+  const t0 = ctx.currentTime + 0.1;
+  for (let t = 0; t < seconds; t += 0.16) {
+    const strong = Math.round(t / 0.16) % 2 === 0 ? 1 : 0.55;
+    for (const f of [2400, 2950, 3180]) {
+      const o = ctx.createOscillator();
+      o.type = "triangle";
+      o.frequency.value = f * (1 + (Math.random() - 0.5) * 0.02);
+      const a = ctx.createGain();
+      const st = t0 + t + Math.random() * 0.012;
+      a.gain.setValueAtTime(0.0001, st);
+      a.gain.exponentialRampToValueAtTime(0.3 * strong, st + 0.004);
+      a.gain.exponentialRampToValueAtTime(0.0001, st + 0.13);
+      o.connect(a);
+      a.connect(g);
+      o.start(st);
+      o.stop(st + 0.15);
+    }
+  }
+  const fade = t0 + seconds;
+  g.gain.setValueAtTime(0.16, fade - 1);
+  g.gain.linearRampToValueAtTime(0.0001, fade);
+  setTimeout(() => g.disconnect(), (seconds + 1) * 1000);
+}
+
+/* ---------------- 画面を消さない ---------------- */
+async function keepAwake() {
+  try {
+    if (navigator.wakeLock)
+      wakeLock = await navigator.wakeLock.request("screen");
+  } catch (e) {
+    /* 使えない機種はそのまま */
+  }
+}
+function releaseAwake() {
+  try {
+    if (wakeLock) wakeLock.release();
+  } catch (e) {
+    /* 無視 */
+  }
+  wakeLock = null;
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && state !== "setup") {
+    keepAwake();
+    if (ctx && ctx.state !== "running") ctx.resume();
+  }
+});
+
+/* ---------------- 設定画面 ---------------- */
+function buildOpts(boxId, items, key) {
+  const box = $(boxId);
+  box.textContent = "";
+  for (const it of items) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "opt" + (sel[key] === it.v ? " on" : "");
+    b.textContent = it.label;
+    b.addEventListener("click", () => {
+      sel[key] = it.v;
+      save();
+      for (const x of box.children) x.classList.toggle("on", x === b);
+    });
+    box.appendChild(b);
+  }
+}
+function fix(key, list) {
+  if (!list.some((x) => x.id === sel[key])) sel[key] = list[0].id;
+}
+
+async function boot() {
+  $("ver").textContent = "v" + VERSION;
+  try {
+    const r = await fetch("./audio/manifest.json?v=" + Date.now());
+    manifest = await r.json();
+  } catch (e) {
+    $("loadMsg").textContent =
+      "音声のデータを読みこめませんでした。電波のあるところで開き直してください。";
+    $("btnArm").disabled = true;
+    return;
+  }
+  fix("scenario", manifest.scenarios);
+  fix("voice", manifest.voices);
+  fix("child", manifest.children);
+  buildOpts(
+    "optScenario",
+    manifest.scenarios.map((s) => ({ v: s.id, label: s.label })),
+    "scenario",
+  );
+  buildOpts(
+    "optVoice",
+    manifest.voices.map((s) => ({ v: s.id, label: s.label })),
+    "voice",
+  );
+  buildOpts(
+    "optChild",
+    manifest.children.map((s) => ({ v: s.id, label: s.label })),
+    "child",
+  );
+  $("childBlock").hidden = manifest.children.length < 2;
+  buildOpts("optPause", PAUSES, "pause");
+  buildOpts("optDelay", DELAYS, "delay");
+  $("credits").textContent = manifest.voices.map((v) => v.credit).join("／");
+}
+
+function lineFiles() {
+  const sc = manifest.scenarios.find((s) => s.id === sel.scenario);
+  return sc.lines.map((l) => ({
+    file: l.f[sel.voice][sel.child] || l.f[sel.voice]._,
+    reply: l.reply,
+    bells: l.bells,
+  }));
+}
+
+$("btnPreview").addEventListener("click", async () => {
+  initAudio();
+  stopVoice();
+  const btn = $("btnPreview");
+  btn.disabled = true;
+  try {
+    const lines = lineFiles();
+    await playBuffer(await fetchBuffer(lines[1].file));
+  } catch (e) {
+    $("loadMsg").textContent = "声を読みこめませんでした。";
+  }
+  btn.disabled = false;
+});
+
+$("btnArm").addEventListener("click", async () => {
+  initAudio();
+  stopVoice();
+  const btn = $("btnArm");
+  btn.disabled = true;
+  $("loadMsg").textContent = "声を読みこんでいます…";
+  try {
+    const lines = lineFiles();
+    const bufs = await Promise.all(lines.map((l) => fetchBuffer(l.file)));
+    buffers = lines.map((l, i) => ({
+      buf: bufs[i],
+      reply: l.reply,
+      bells: l.bells,
+    }));
+  } catch (e) {
+    $("loadMsg").textContent =
+      "声を読みこめませんでした。電波のあるところでやり直してください。";
+    btn.disabled = false;
+    return;
+  }
+  $("loadMsg").textContent = "";
+  btn.disabled = false;
+  recallLeft = MAX_RECALL;
+  arm(sel.delay * 1000, false);
+});
+
+/* ---------------- 流れ ---------------- */
+function arm(ms, showMissed) {
+  const my = ++token;
+  state = "armed";
+  $("missed").hidden = !showMissed;
+  show("black");
+  keepAwake();
+  setTimeout(() => {
+    if (my === token) ring();
+  }, ms);
+}
+
+function ring() {
+  const my = ++token;
+  state = "ringing";
+  if (ctx.state !== "running") ctx.resume();
+  show("ring");
+  startRing(my);
+  setTimeout(() => {
+    if (my === token) missed();
+  }, RING_TIMEOUT);
+}
+
+function missed() {
+  stopRing();
+  if (recallLeft > 0) {
+    recallLeft--;
+    arm(RECALL_AFTER, true);
+  } else {
+    ++token;
+    state = "idle";
+    $("missed").hidden = false;
+    show("black");
+  }
+}
+
+async function accept() {
+  const my = ++token;
+  state = "incall";
+  stopRing();
+  if (ctx.state !== "running") ctx.resume();
+  for (const b of document.querySelectorAll(".tog")) b.classList.remove("act");
+  $("callTime").textContent = "00:00";
+  show("call");
+  const t0 = Date.now();
+  const tick = setInterval(() => {
+    if (my !== token) {
+      clearInterval(tick);
+      return;
+    }
+    const s = Math.floor((Date.now() - t0) / 1000);
+    $("callTime").textContent =
+      String(Math.floor(s / 60)).padStart(2, "0") +
+      ":" +
+      String(s % 60).padStart(2, "0");
+  }, 250);
+  startHiss();
+  await sleep(1100);
+  for (const line of buffers) {
+    if (my !== token) return;
+    if (line.bells) bells(9);
+    await playBuffer(line.buf);
+    if (my !== token) return;
+    await sleep(
+      Math.max(350, line.reply * (line.reply >= 1500 ? sel.pause : 1)),
+    );
+  }
+  if (my !== token) return;
+  await sleep(600);
+  if (my === token) hangup();
+}
+
+async function hangup() {
+  const my = ++token;
+  state = "idle";
+  stopVoice();
+  stopHiss();
+  $("callTime").textContent = "通話終了";
+  await sleep(1600);
+  if (my !== token) return;
+  $("missed").hidden = true;
+  show("black");
+}
+
+function toSetup() {
+  ++token;
+  state = "setup";
+  stopRing();
+  stopVoice();
+  stopHiss();
+  releaseAwake();
+  $("keep").pause();
+  show("setup");
+}
+
+$("btnAccept").addEventListener("click", accept);
+$("btnDecline").addEventListener("click", () => {
+  if (state === "ringing") missed();
+});
+$("btnEnd").addEventListener("click", () => {
+  if (state === "incall") hangup();
+});
+for (const b of document.querySelectorAll(".tog"))
+  b.addEventListener("click", () => b.classList.toggle("act"));
+
+// 暗い画面を2秒ながおし → 設定にもどる
+let holdTimer = null;
+const black = $("black");
+black.addEventListener("pointerdown", () => {
+  holdTimer = setTimeout(toSetup, 2000);
+});
+for (const ev of ["pointerup", "pointercancel", "pointerleave"])
+  black.addEventListener(ev, () => clearTimeout(holdTimer));
+document.addEventListener("contextmenu", (e) => e.preventDefault());
+
+// 見た目の確認用（?demo=ring / ?demo=call / ?demo=missed）
+const demo = new URLSearchParams(location.search).get("demo");
+if (demo === "ring") show("ring");
+else if (demo === "call") {
+  $("callTime").textContent = "00:07";
+  show("call");
+} else if (demo === "missed") {
+  $("missed").hidden = false;
+  show("black");
+}
+boot();

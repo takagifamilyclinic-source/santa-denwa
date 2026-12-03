@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="robots" content="noindex,nofollow" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta
+      name="apple-mobile-web-app-status-bar-style"
+      content="black-translucent"
+    />
+    <meta name="apple-mobile-web-app-title" content="電話" />
+    <meta name="theme-color" content="#000000" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="./icon-180.png" />
+    <link rel="icon" href="./icon-180.png" />
+    <title>電話</title>
+    <link rel="stylesheet" href="./style.css?v=1.0" />
+  </head>
+  <body>
+    <!-- おとな用の設定画面 -->
+    <section id="setup" class="screen">
+      <div class="setup-inner">
+        <h1>サンタさんの電話 <small>おとな用の画面</small></h1>
+        <p class="lead">
+          セットすると画面がまっ暗になり、時間がきたら電話が鳴ります。お子さんに見せるのは、鳴ってからです。
+        </p>
+
+        <h2>どんな電話にしますか</h2>
+        <div id="optScenario" class="opts"></div>
+
+        <div id="childBlock" hidden>
+          <h2>だれにかけますか</h2>
+          <div id="optChild" class="opts"></div>
+        </div>
+
+        <h2>声</h2>
+        <div id="optVoice" class="opts"></div>
+        <button id="btnPreview" class="sub" type="button">
+          ▶ この声をためしに聞く
+        </button>
+
+        <h2>返事を待つ長さ</h2>
+        <div id="optPause" class="opts row"></div>
+
+        <h2>いつ鳴らしますか</h2>
+        <div id="optDelay" class="opts row"></div>
+
+        <button id="btnArm" class="main" type="button">
+          セットして画面を暗くする
+        </button>
+        <p id="loadMsg" class="note"></p>
+
+        <div class="tips">
+          <h2>本物らしく見せるコツ</h2>
+          <ul>
+            <li>
+              先に本体の音量を上げておく（鳴ってからでは間に合いません）。
+            </li>
+            <li>
+              共有ボタン
+              →「ホーム画面に追加」から開くと、上下の枠が消えて本物の電話と同じ見た目になります。
+            </li>
+            <li>セットしたら、画面を上にして机に置いておく。</li>
+            <li>出そこねても、少しするとサンタさんがかけ直してきます。</li>
+            <li>
+              やめるとき：暗い画面を2秒ながおしすると、この画面にもどります。
+            </li>
+          </ul>
+        </div>
+        <p class="credit">
+          音声：<span id="credits"></span>　<span id="ver"></span>
+        </p>
+      </div>
+    </section>
+
+    <!-- まっ暗な待ち画面 -->
+    <section id="black" class="screen" hidden>
+      <div id="missed" class="banner" hidden>
+        <div class="banner-icon">
+          <svg viewBox="0 0 24 24"><use href="#i-phone" /></svg>
+        </div>
+        <div class="banner-text">
+          <b>電話</b><span>不在着信　サンタクロース</span>
+        </div>
+        <div class="banner-time">今</div>
+      </div>
+    </section>
+
+    <!-- 着信画面 -->
+    <section id="ring" class="screen call-bg" hidden>
+      <div class="who">
+        <div class="who-name">サンタクロース</div>
+        <div class="who-sub">フィンランド</div>
+      </div>
+      <div class="ring-bottom">
+        <div class="ring-small">
+          <div>
+            <span class="mini"
+              ><svg viewBox="0 0 24 24"><use href="#i-alarm" /></svg></span
+            >あとで通知
+          </div>
+          <div>
+            <span class="mini"
+              ><svg viewBox="0 0 24 24"><use href="#i-msg" /></svg></span
+            >メッセージ
+          </div>
+        </div>
+        <div class="ring-main">
+          <div class="rb">
+            <button
+              id="btnDecline"
+              class="round red"
+              type="button"
+              aria-label="拒否"
+            >
+              <svg viewBox="0 0 24 24" class="hang">
+                <use href="#i-phone" />
+              </svg>
+            </button>
+            <span>拒否</span>
+          </div>
+          <div class="rb">
+            <button
+              id="btnAccept"
+              class="round green pulse"
+              type="button"
+              aria-label="応答"
+            >
+              <svg viewBox="0 0 24 24"><use href="#i-phone" /></svg>
+            </button>
+            <span>応答</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 通話画面 -->
+    <section id="call" class="screen call-bg" hidden>
+      <div class="who">
+        <div class="who-name">サンタクロース</div>
+        <div class="who-sub" id="callTime">00:00</div>
+      </div>
+      <div class="call-bottom">
+        <div class="grid">
+          <div class="gb">
+            <button class="round glass tog" type="button">
+              <svg viewBox="0 0 24 24"><use href="#i-mute" /></svg></button
+            ><span>消音</span>
+          </div>
+          <div class="gb">
+            <button class="round glass" type="button">
+              <svg viewBox="0 0 24 24"><use href="#i-pad" /></svg></button
+            ><span>キーパッド</span>
+          </div>
+          <div class="gb">
+            <button class="round glass tog" type="button">
+              <svg viewBox="0 0 24 24"><use href="#i-spk" /></svg></button
+            ><span>スピーカー</span>
+          </div>
+          <div class="gb">
+            <button class="round glass" type="button">
+              <svg viewBox="0 0 24 24"><use href="#i-add" /></svg></button
+            ><span>通話を追加</span>
+          </div>
+          <div class="gb">
+            <button class="round glass" type="button">
+              <svg viewBox="0 0 24 24"><use href="#i-video" /></svg></button
+            ><span>FaceTime</span>
+          </div>
+          <div class="gb">
+            <button class="round glass" type="button">
+              <svg viewBox="0 0 24 24"><use href="#i-person" /></svg></button
+            ><span>連絡先</span>
+          </div>
+        </div>
+        <div class="end-row">
+          <button id="btnEnd" class="round red" type="button" aria-label="終了">
+            <svg viewBox="0 0 24 24" class="hang"><use href="#i-phone" /></svg>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <audio
+      id="keep"
+      src="./audio/silence.mp3"
+      loop
+      playsinline
+      preload="auto"
+    ></audio>
+
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+      <defs>
+        <symbol id="i-phone" viewBox="0 0 24 24">
+          <path
+            d="M6.62 10.79c1.44 2.83 3.76 5.14 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1-9.39 0-17-7.61-17-17 0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z"
+          />
+        </symbol>
+        <symbol id="i-mute" viewBox="0 0 24 24">
+          <path
+            d="M19 11h-1.7c0 .74-.16 1.43-.43 2.05l1.23 1.23c.56-.98.9-2.09.9-3.28zm-4.02.17c0-.06.02-.11.02-.17V5c0-1.66-1.34-3-3-3S9 3.34 9 5v.18l5.98 5.99zM4.27 3L3 4.27l6.01 6.01V11c0 1.66 1.33 3 2.99 3 .22 0 .44-.03.65-.08l1.66 1.66c-.71.33-1.5.52-2.31.52-2.76 0-5.3-2.1-5.3-5.1H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c.91-.13 1.77-.45 2.54-.9L19.73 21 21 19.73 4.27 3z"
+          />
+        </symbol>
+        <symbol id="i-spk" viewBox="0 0 24 24">
+          <path
+            d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"
+          />
+        </symbol>
+        <symbol id="i-add" viewBox="0 0 24 24">
+          <path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z" />
+        </symbol>
+        <symbol id="i-video" viewBox="0 0 24 24">
+          <path
+            d="M17 10.5V7c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h12c.55 0 1-.45 1-1v-3.5l4 4v-11l-4 4z"
+          />
+        </symbol>
+        <symbol id="i-person" viewBox="0 0 24 24">
+          <path
+            d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"
+          />
+        </symbol>
+        <symbol id="i-pad" viewBox="0 0 24 24">
+          <g>
+            <circle cx="6" cy="5" r="1.7" />
+            <circle cx="12" cy="5" r="1.7" />
+            <circle cx="18" cy="5" r="1.7" />
+            <circle cx="6" cy="10.5" r="1.7" />
+            <circle cx="12" cy="10.5" r="1.7" />
+            <circle cx="18" cy="10.5" r="1.7" />
+            <circle cx="6" cy="16" r="1.7" />
+            <circle cx="12" cy="16" r="1.7" />
+            <circle cx="18" cy="16" r="1.7" />
+            <circle cx="12" cy="21" r="1.7" />
+          </g>
+        </symbol>
+        <symbol id="i-alarm" viewBox="0 0 24 24">
+          <path
+            d="M12 5a8 8 0 1 0 0 16 8 8 0 0 0 0-16zm0 14a6 6 0 1 1 0-12 6 6 0 0 1 0 12zm.6-9.5h-1.4v4.2l3.3 2 .7-1.2-2.6-1.6V9.5zM7.2 3.3 5.9 1.8 1.7 5.3 3 6.8l4.2-3.5zm15.1 2L18.1 1.8l-1.3 1.5L21 6.8l1.3-1.5z"
+          />
+        </symbol>
+        <symbol id="i-msg" viewBox="0 0 24 24">
+          <path
+            d="M12 3C6.5 3 2 6.6 2 11c0 2.4 1.3 4.5 3.4 6L4.5 21l4.3-2.3c1 .2 2.1.3 3.2.3 5.5 0 10-3.6 10-8s-4.5-8-10-8z"
+          />
+        </symbol>
+      </defs>
+    </svg>
+
+    <script src="./app.js?v=1.0"></script>
+  </body>
+</html>
